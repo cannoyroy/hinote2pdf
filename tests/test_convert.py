@@ -133,6 +133,52 @@ class InkFile(unittest.TestCase):
         self.assertEqual(canvas.shapes, [])
 
 
+class Checksums(unittest.TestCase):
+    def _note_bytes(self, content, hexdigest):
+        import gzip
+        import hashlib
+        import io
+        import json
+        import zipfile
+        name = "files/abc.png"
+        md = {"customMdContents": [{
+            "fileNameMdStr": hashlib.sha256(b"abc.png").hexdigest(),
+            "fileMdStr": hexdigest,
+        }]}
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w") as z:
+            z.writestr(name, content)
+            z.writestr("custom_md.jhinote", gzip.compress(json.dumps(md).encode()))
+        return name, buf.getvalue()
+
+    def test_uppercase_stored_hash_is_not_a_mismatch(self):
+        import hashlib
+        import io
+        import zipfile
+        from hinote2pdf import container
+        content = b"not really a png"
+        digest = hashlib.sha256(content).hexdigest().upper()
+        name, data = self._note_bytes(content, digest)
+        with zipfile.ZipFile(io.BytesIO(data)) as z:
+            warnings = []
+            container._verify_hashes(z, set(z.namelist()), {}, warnings)
+        self.assertEqual(warnings, [])
+
+    def test_real_mismatch_still_warns(self):
+        import hashlib
+        import io
+        import zipfile
+        from hinote2pdf import container
+        content = b"not really a png"
+        digest = hashlib.sha256(content).hexdigest().upper()
+        name, data = self._note_bytes(b"changed", digest)
+        with zipfile.ZipFile(io.BytesIO(data)) as z:
+            warnings = []
+            container._verify_hashes(z, set(z.namelist()), {}, warnings)
+        self.assertEqual(len(warnings), 1)
+        self.assertIn(name, warnings[0])
+
+
 class PageRatio(unittest.TestCase):
     def test_ratio_read_from_preview(self):
         note = _Note({"t.jpg": _jpeg_header(763, 1080)})
